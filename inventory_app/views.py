@@ -51,14 +51,6 @@ from .forms import ProductForm
 
 User = get_user_model()
 
-CATEGORY_HSN = {}
-
-for entry in Product_Categories.objects.all():
-    CATEGORY_HSN.setdefault(entry.category_name, []).append(
-        (entry.hsn_code, entry.description)
-    )
-
-print("CATEGORY_HSN:", CATEGORY_HSN)  # Debugging line to check the contents of CATEGORY_HSN
 
 def generate_customer_code():
 
@@ -1056,6 +1048,161 @@ def purchases_vendors(request):
         "purchases_vendors.html",
         context
     )
+
+@login_required
+@require_POST
+@login_required
+@require_POST
+def purchases_vendor_quick_create(request):
+
+    name = request.POST.get("name", "").strip()
+    pan = request.POST.get("pan", "").strip()
+    vat_number = request.POST.get("vat_number", "").strip()
+    mobile = request.POST.get("mobile", "").strip()
+    email = request.POST.get("email", "").strip()
+    address = request.POST.get("address", "").strip()
+
+    opening_balance = request.POST.get("opening_balance", "0")
+    opening_balance_type = request.POST.get("opening_balance_type", "DR")
+
+    # --------------------------------------------------
+    # REQUIRED FIELD VALIDATION
+    # --------------------------------------------------
+
+    if not name:
+        return JsonResponse({
+            "success": False,
+            "message": "Vendor name is required."
+        }, status=400)
+
+    if not pan and not vat_number:
+        return JsonResponse({
+            "success": False,
+            "message": "Either PAN number or VAT number is required."
+        }, status=400)
+
+
+    if not mobile:
+        return JsonResponse({
+            "success": False,
+            "message": "Mobile number is required."
+        }, status=400)
+
+    # --------------------------------------------------
+    # OPENING BALANCE VALIDATION
+    # --------------------------------------------------
+
+    try:
+        opening_balance_amount = Decimal(opening_balance or "0")
+
+        if not opening_balance_amount.is_finite() or opening_balance_amount < 0:
+            raise ValueError
+
+        if opening_balance_type not in ["DR", "CR"]:
+            raise ValueError
+
+    except (InvalidOperation, ValueError):
+        return JsonResponse({
+            "success": False,
+            "message": "Invalid opening balance."
+        }, status=400)
+
+    # --------------------------------------------------
+    # DUPLICATE VENDOR CHECK
+    # --------------------------------------------------
+
+    existing_vendors = Vendor.objects.filter(
+        Q(mobile__iexact=mobile) |
+        Q(pan__iexact=pan) |
+        Q(vat_number__iexact=vat_number)
+    ).distinct()
+
+    duplicate_vendors = []
+
+    for vendor in existing_vendors:
+
+        matched_by = []
+
+        if vendor.mobile and vendor.mobile.strip().casefold() == mobile.casefold():
+            matched_by.append("Mobile Number")
+
+        if vendor.pan and vendor.pan.strip().casefold() == pan.casefold():
+            matched_by.append("PAN Number")
+
+        if vendor.vat_number and vendor.vat_number.strip().casefold() == vat_number.casefold():
+            matched_by.append("VAT Number")
+
+        if matched_by:
+            duplicate_vendors.append({
+                "name": vendor.name,
+                "vendor_code": vendor.vendor_code,
+                "matched_by": matched_by
+            })
+
+    if duplicate_vendors:
+        return JsonResponse({
+            "success": False,
+            "duplicate": True,
+            "message": "Vendor already exists.",
+            "existing_vendors": duplicate_vendors
+        }, status=409)
+
+    # --------------------------------------------------
+    # CREATE VENDOR
+    # --------------------------------------------------
+
+    try:
+        with transaction.atomic():
+
+            vendor = Vendor.objects.create(
+                vendor_code=generate_vendor_code(),
+                name=name,
+                pan=pan,
+                vat_number=vat_number,
+                mobile=mobile,
+                email=email,
+                address=address,
+                opening_balance=opening_balance_amount
+            )
+
+            if opening_balance_amount != 0:
+
+                if opening_balance_type == "DR":
+                    dr_amount = opening_balance_amount
+                    cr_amount = Decimal("0.00")
+                    closing_balance = opening_balance_amount
+
+                else:
+                    dr_amount = Decimal("0.00")
+                    cr_amount = opening_balance_amount
+                    closing_balance = -opening_balance_amount
+
+                VendorLedger.objects.create(
+                    vendor=vendor,
+                    transaction_date=timezone.now().date(),
+                    transaction_type="opening",
+                    amount=opening_balance_amount,
+                    mode=None,
+                    remark="Opening Balance",
+                    dr=dr_amount,
+                    cr=cr_amount,
+                    closing_balance=closing_balance,
+                )
+
+        return JsonResponse({
+            "success": True,
+            "vendor": {
+                "id": vendor.id,
+                "name": vendor.name,
+                "vendor_code": vendor.vendor_code,
+            }
+        })
+
+    except Exception:
+        return JsonResponse({
+            "success": False,
+            "message": "Unable to create vendor. Please check the details and try again."
+        }, status=400)
 
 @login_required
 def purchases_vendors_excel(request):
@@ -3019,6 +3166,11 @@ def inventory_products(request):
     products_page = paginator.get_page(
         request.GET.get("page")
     )
+    _CATEGORY_HSN = {}
+    for entry in Product_Categories.objects.all():
+        _CATEGORY_HSN.setdefault(entry.category_name, []).append(
+            (entry.hsn_code, entry.description)
+        )
 
     context = {
 
@@ -3028,7 +3180,7 @@ def inventory_products(request):
 
         "search": search,
 
-        "category_hsn": CATEGORY_HSN,
+        "category_hsn": _CATEGORY_HSN,
 
         "form": form,
 
@@ -4252,6 +4404,8 @@ def sales_invoice_create(request):
             "selling_price": float(
                 product.selling_price
             ),
+            "whole_sale_price": float(product.whole_sale_price),
+            "whole_sale_qty": product.whole_sale_qty,
             "available_stock": available_stock,
         })
 

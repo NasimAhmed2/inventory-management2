@@ -550,13 +550,40 @@ document.addEventListener("DOMContentLoaded", function () {
 
     }
 
+    function updateItemPrice(row) {
+
+        const product = row.selectedProduct;
+
+        if (!product) return;
+
+        const quantity = Number(
+            row.querySelector(".item-quantity").value
+        ) || 0;
+
+        const wholesaleQty = Number(product.whole_sale_qty) || 0;
+
+
+        if (wholesaleQty > 0 && quantity >= wholesaleQty) {
+            row.querySelector(
+                ".item-rate"
+            ).value =
+                money(product.whole_sale_price);
+        }else {
+            row.querySelector(
+                ".item-rate"
+            ).value =
+                money(product.selling_price);
+        }
+
+        calculateRow(row); //item-name
+    }
+
 
     // ==========================================================
     // Row Events
     // ==========================================================
 
     function attachRowEvents(row) {
-        console.log("ATTACH ROW EVENTS FIRED");
 
         const searchInput =
             row.querySelector(".product-search");
@@ -582,7 +609,7 @@ document.addEventListener("DOMContentLoaded", function () {
         // ======================================================
 
         searchInput.addEventListener("input", function () {
-            console.log("SEARCH FIRED:", this.value);
+            
             const searchText =
                 this.value.trim().toLowerCase();
 
@@ -665,8 +692,6 @@ document.addEventListener("DOMContentLoaded", function () {
 
                 .slice(0, 5);
 
-                console.log("SEARCH TEXT:", searchText);
-                console.log("MATCHES:", matches);
 
 
             // --------------------------------------------------
@@ -680,7 +705,7 @@ document.addEventListener("DOMContentLoaded", function () {
                         No matching product found
                     </div>
                 `;
-                console.log("SUGGESTIONS ELEMENT:", suggestions);
+
                 suggestions.style.display = "block";
 
                 return;
@@ -748,7 +773,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
         quantityInput.addEventListener("input", function () {
 
-            calculateRow(row);
+            updateItemPrice(row);
 
         });
 
@@ -812,39 +837,24 @@ document.addEventListener("DOMContentLoaded", function () {
 
     function selectProduct(row, product) {
 
-        // Product ID
-        row.querySelector(".item-product-id").value =
-            product.id;
+        // Store selected product
+        row.selectedProduct = product;
 
+        row.querySelector(".item-product-id").value = product.id;
 
-        // Category
         row.querySelector(".item-category").value =
             product.category || "";
 
-
-        // Item Code
         row.querySelector(".item-code").value =
             product.item_code;
 
-
-        // Item Name
         row.querySelector(".item-name").value =
             product.item_name;
 
-
-        // Selling Price
-        row.querySelector(".item-rate").value =
-            money(product.selling_price);
-
-
-        // Search box
         row.querySelector(".product-search").value =
             `${product.item_code} (${product.item_name})`;
 
-
-        // Recalculate
-        calculateRow(row);
-
+        updateItemPrice(row);
     }
 
 
@@ -854,14 +864,12 @@ document.addEventListener("DOMContentLoaded", function () {
 
     function clearProductFields(row) {
 
+        row.selectedProduct = null;
+
         row.querySelector(".item-product-id").value = "";
-
         row.querySelector(".item-category").value = "";
-
         row.querySelector(".item-code").value = "";
-
         row.querySelector(".item-name").value = "";
-
         row.querySelector(".item-rate").value = "0";
 
     }

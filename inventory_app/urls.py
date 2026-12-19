@@ -14,6 +14,7 @@ urlpatterns = [
     path("inventory/products/update/<int:pk>/",views.product_update,name="product_update"),
     path("inventory/products/delete/<int:pk>/",views.product_delete,name="product_delete"),
     path("purchases/vendors/", views.purchases_vendors, name="purchases_vendors"),
+    path("vendors/quick-create/",views.purchases_vendor_quick_create,name="purchases_vendor_quick_create"),
     path("purchases/vendors/excel/", views.purchases_vendors_excel, name="purchases_vendors_excel"),
     path("vendors/<int:vendor_id>/ledger/",views.vendor_ledger,name="vendor_ledger"),
     path("vendors/<int:vendor_id>/ledger/download/",views.vendor_ledger_download,name="vendor_ledger_download"),

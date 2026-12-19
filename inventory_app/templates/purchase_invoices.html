@@ -590,9 +590,228 @@
     </div>
 </div>
 
+<!-- Quick Add Vendor Modal -->
+<div class="modal fade" id="quickVendorModal" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+
+            <div class="modal-header">
+                <h5 class="modal-title">Add New Vendor</h5>
+                <button type="button" class="btn-close"
+                        data-bs-dismiss="modal"></button>
+            </div>
+
+            <div class="modal-body">
+
+                <form id="quick-vendor-form">
+
+                    <div class="row g-3">
+
+                        <div class="col-md-6">
+                            <label class="form-label">Name *</label>
+                            <input type="text" name="name"
+                                   class="form-control" required>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">PAN</label>
+                            <input type="text" name="pan"
+                                   class="form-control">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">VAT Number</label>
+                            <input type="text" name="vat_number"
+                                   class="form-control">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Mobile</label>
+                            <input type="text" name="mobile"
+                                   class="form-control">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Email</label>
+                            <input type="email" name="email"
+                                   class="form-control">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Opening Balance</label>
+
+                            <div class="input-group">
+                                <input type="number" name="opening_balance"
+                                       class="form-control"
+                                       value="0" step="0.01">
+
+                                <select name="opening_balance_type"
+                                        class="form-select"
+                                        style="max-width:100px">
+                                    <option value="DR">DR</option>
+                                    <option value="CR">CR</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label">Address</label>
+                            <textarea name="address"
+                                      class="form-control"
+                                      rows="2"></textarea>
+                        </div>
+
+                    </div>
+
+                </form>
+
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary"
+                        data-bs-dismiss="modal">
+                    Cancel
+                </button>
+
+                <button type="submit" form="quick-vendor-form"
+                        class="btn btn-primary" id="save-quick-vendor">
+                    <i class="fas fa-save me-1"></i> Save Vendor
+                </button>
+            </div>
+
+        </div>
+    </div>
+</div>
+
 {{ products_json|json_script:"products-data" }}
 {{ vendors|json_script:"vendors-data" }}
 
 <script src="{% static 'js/purchase_invoice.js' %}"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script>
+    function escapeHtml(value) {
+        return String(value ?? "").replace(/[&<>"']/g, function (char) {
+            return {
+                "&": "&amp;",
+                "<": "&lt;",
+                ">": "&gt;",
+                '"': "&quot;",
+                "'": "&#039;"
+            }[char];
+        });
+    }
+    const quickVendorForm = document.getElementById("quick-vendor-form");
+
+    quickVendorForm.addEventListener("submit", function (e) {
+
+        e.preventDefault();
+
+        const formData = new FormData(this);
+
+        const csrfToken = document.querySelector(
+            '#purchase-invoice-form [name="csrfmiddlewaretoken"]'
+        ).value;
+
+        const saveButton = document.getElementById("save-quick-vendor");
+
+        saveButton.disabled = true;
+        saveButton.textContent = "Saving...";
+
+        fetch("{% url 'purchases_vendor_quick_create' %}", {
+            method: "POST",
+            headers: {
+                "X-CSRFToken": csrfToken
+            },
+            body: formData
+        })
+
+        .then(response => response.json())
+        .then(data => {
+
+            if (!data.success) {
+
+                if (data.duplicate) {
+
+                    const duplicateDetails = data.existing_vendors.map(vendor => `
+                        <div class="text-start border rounded p-2 mb-2">
+                            <strong>${escapeHtml(vendor.name)}</strong><br>
+                            <span class="text-muted">
+                                Code: ${escapeHtml(vendor.vendor_code)}
+                            </span><br>
+                            <small class="text-danger">
+                                Matched: ${vendor.matched_by.join(", ")}
+                            </small>
+                        </div>
+                    `).join("");
+
+                    Swal.fire({
+                        icon: "warning",
+                        title: "Vendor Already Exists!",
+                        html: duplicateDetails,
+                        confirmButtonText: "OK"
+                    });
+
+                } else {
+
+                    Swal.fire({
+                        icon: "error",
+                        title: "Validation Failed",
+                        text: data.message || "Unable to create vendor.",
+                        timer: 2000,
+                        showConfirmButton: false
+                    });
+                }
+
+                return;
+            }
+
+            // Add vendor to local vendors array
+            // vendors.push(data.vendor);
+
+            // Automatically select newly created vendor
+            document.getElementById("vendor-id").value =
+                data.vendor.id;
+
+            document.getElementById("vendor-search").value =
+                data.vendor.name;
+
+            // Hide suggestions
+            vendorSuggestions.style.display = "none";
+
+            // Close modal
+            bootstrap.Modal.getOrCreateInstance(
+                document.getElementById("quickVendorModal")
+            ).hide();
+
+            // Success alert
+            Swal.fire({
+                icon: "success",
+                title: "Vendor Created!",
+                text: "Vendor has been created successfully.",
+                timer: 2000,
+                showConfirmButton: false
+            });
+
+        })
+        .catch(error => {
+            console.error(error);
+
+            Swal.fire({
+                icon: "error",
+                title: "Something Went Wrong",
+                text: "Unable to create vendor. Please try again.",
+                timer: 2000,
+                showConfirmButton: false
+            });
+        })
+
+        .finally(() => {
+            saveButton.disabled = false;
+            saveButton.innerHTML =
+                '<i class="fas fa-save me-1"></i> Save Vendor';
+        });
+
+    });
+</script>
 
 {% endblock %}

@@ -76,6 +76,7 @@ document.addEventListener("DOMContentLoaded", function () {
         invoiceTotal.textContent = total.toFixed(2);
     }
 
+    
     // ==========================================================
     // VENDOR AUTOCOMPLETE
     // ==========================================================
@@ -99,10 +100,53 @@ document.addEventListener("DOMContentLoaded", function () {
             String(vendor.pan || "").toLowerCase().includes(query)
         )).slice(0, 5);
 
+
+        // ======================================================
+        // NO VENDOR FOUND - SHOW ADD VENDOR OPTION
+        // ======================================================
+
         if (!matchingVendors.length) {
-            vendorSuggestions.style.display = "none";
+
+            vendorSuggestions.innerHTML = `
+                <div class="list-group-item text-muted">
+                    No vendor found.
+                </div>
+
+                <button type="button"
+                        class="list-group-item list-group-item-action text-primary fw-semibold"
+                        id="add-new-vendor-option">
+
+                    <i class="fas fa-plus-circle me-2"></i>
+                    Add New Vendor
+                </button>
+            `;
+
+            vendorSuggestions.style.display = "block";
+
+            document.getElementById("add-new-vendor-option")
+                .addEventListener("click", function () {
+
+                    // Hide vendor suggestions
+                    vendorSuggestions.style.display = "none";
+
+                    // Open modal
+                    const modal = bootstrap.Modal.getOrCreateInstance(
+                        document.getElementById("quickVendorModal")
+                    );
+
+                    document.querySelector('#quick-vendor-form [name="name"]').value =
+                        document.getElementById("vendor-search").value.trim();
+
+                    modal.show();
+                });
+
             return;
         }
+
+
+        // ======================================================
+        // DISPLAY MATCHING VENDORS
+        // ======================================================
 
         matchingVendors.forEach((vendor, index) => {
 
@@ -130,6 +174,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
         vendorSuggestions.style.display = "block";
     }
+
 
     function selectVendor(index) {
 
