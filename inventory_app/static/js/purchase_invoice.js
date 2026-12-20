@@ -289,9 +289,39 @@ document.addEventListener("DOMContentLoaded", function () {
                     <div class="list-group-item text-muted small">
                         No matching product found
                     </div>
+                    <button type="button"
+                            class="list-group-item list-group-item-action text-primary fw-semibold"
+                            data-action="add-product">
+                        <i class="fas fa-plus-circle me-2"></i>
+                        Add New Product
+                    </button>
                 `;
 
                 suggestions.style.display = "block";
+
+                suggestions.querySelector('[data-action="add-product"]')
+                    .addEventListener("click", function () {
+
+                        // Remember which GRN row triggered the modal
+                        activeProductRow = row;
+
+                        // Reset quick product form
+                        quickProductForm.reset();
+
+                        // Prefill product name from search
+                        document.getElementById("quick_item_name").value =
+                            searchInput.value.trim();
+
+                        // Reset HSN options
+                        quickHSN.innerHTML = '<option value="">Select HSN</option>';
+
+                        // Hide suggestions
+                        suggestions.style.display = "none";
+
+                        // Open quick product modal
+                        bootstrap.Modal.getOrCreateInstance(quickProductModal).show();
+                    });
+
                 return;
             }
 
@@ -343,6 +373,166 @@ document.addEventListener("DOMContentLoaded", function () {
             updateTotals();
         });
     }
+
+    // ==========================================================
+    // QUICK PRODUCT MODAL
+    // ==========================================================
+
+    const categoriesData = JSON.parse(
+        document.getElementById("categories-data").textContent
+    );
+
+    const quickProductForm = document.getElementById("quickProductForm");
+
+    const quickCategory = document.getElementById("quick_category");
+    const quickHSN = document.getElementById("quick_hs_code");
+
+    const quickProductModal = document.getElementById("quickProductModal");
+
+    let activeProductRow = null;
+
+
+    // Populate categories
+    const categoryNames = [...new Set(
+        categoriesData.map(item => item.category_name)
+    )];
+
+    categoryNames.forEach(name => {
+        const option = document.createElement("option");
+        option.value = name;
+        option.textContent = name;
+        quickCategory.appendChild(option);
+    });
+
+
+    // Populate HSN based on category
+    quickCategory.addEventListener("change", function () {
+
+        const selectedCategory = this.value;
+
+        quickHSN.innerHTML = '<option value="">Select HSN</option>';
+
+        const matchingHSN = categoriesData.filter(
+            item => item.category_name === selectedCategory && item.hsn_code
+        );
+
+        matchingHSN.forEach(item => {
+
+            const option = document.createElement("option");
+
+            option.value = item.hsn_code;
+            option.textContent =
+                item.hsn_code + " - " + item.description;
+
+            quickHSN.appendChild(option);
+        });
+
+    });
+
+    quickProductForm.addEventListener("submit", function (e) {
+
+        e.preventDefault();
+
+        const saveButton = document.getElementById("saveQuickProduct");
+
+        const formData = new FormData(this);
+
+        const csrfToken = quickProductForm.querySelector(
+            '[name="csrfmiddlewaretoken"]'
+        ).value;
+
+        saveButton.disabled = true;
+        saveButton.textContent = "Saving...";
+
+        fetch(quickProductForm.dataset.createUrl, {
+            method: "POST",
+            headers: {
+                "X-CSRFToken": csrfToken
+            },
+            body: formData
+        })
+
+        .then(response => response.json())
+
+        .then(data => {
+
+            if (!data.success) {
+
+                const errors = data.errors
+                    ? Object.entries(data.errors)
+                        .map(([field, messages]) =>
+                            field + ": " + messages.map(e => e.message).join(", ")
+                        ).join("\n")
+                    : data.message;
+
+                Swal.fire({
+                    icon: "error",
+                    title: "Product Creation Failed",
+                    text: errors || "Unable to create product."
+                });
+
+                return;
+            }
+
+            // Add newly created product to existing product array
+            products.push(data.product);
+
+            // Automatically select in the original GRN row
+            if (activeProductRow) {
+
+                selectProduct(activeProductRow, data.product);
+
+                const searchInput = activeProductRow.querySelector(".item-search");
+
+                searchInput.value =
+                    data.product.item_code + " - " + data.product.item_name;
+
+                activeProductRow.querySelector(
+                    ".item-suggestions"
+                ).style.display = "none";
+            }
+
+            // Close modal
+            bootstrap.Modal.getOrCreateInstance(
+                quickProductModal
+            ).hide();
+
+            quickProductForm.reset();
+
+            quickHSN.innerHTML = '<option value="">Select HSN</option>';
+
+            Swal.fire({
+                icon: "success",
+                title: "Product Created!",
+                text: "Product " + data.product.item_code + " created successfully.",
+                timer: 2000,
+                showConfirmButton: false
+            });
+
+        })
+
+        .catch(error => {
+
+            console.error(error);
+
+            Swal.fire({
+                icon: "error",
+                title: "Something Went Wrong",
+                text: "Unable to create product."
+            });
+
+        })
+
+        .finally(() => {
+
+            saveButton.disabled = false;
+
+            saveButton.innerHTML =
+                '<i class="fas fa-save me-1"></i> Save Product';
+
+        });
+
+    });
 
     // ==========================================================
     // ADD NEW ROW

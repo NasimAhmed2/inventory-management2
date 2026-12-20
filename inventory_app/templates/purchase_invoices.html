@@ -685,6 +685,8 @@
 
 {{ products_json|json_script:"products-data" }}
 {{ vendors|json_script:"vendors-data" }}
+{{ categories_json|json_script:"categories-data" }}
+{% include 'partials/_quick_product_modal.html' %}
 
 <script src="{% static 'js/purchase_invoice.js' %}"></script>
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>

@@ -292,9 +292,20 @@
         </div>
 
         <div class="report-date">
-            <i class="far fa-calendar-alt"></i>
+            <a href="{% url 'download_day_book' %}"
+            class="btn btn-success">
+                <i class="fas fa-file-excel me-2"></i>
+                Download Day Book
+            </a>
+
+            <i class="far fa-calendar-alt ms-3"></i>
             {{ today|date:"d M Y" }}
         </div>
+
+        <!-- <div class="report-date">
+            <i class="far fa-calendar-alt"></i>
+            {{ today|date:"d M Y" }}
+        </div> -->
     </div>
 
     <!-- Summary cards -->

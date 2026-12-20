@@ -13,7 +13,6 @@ from django.core.validators import validate_email
 from django.db.models import Q, Sum
 from django.http import FileResponse, Http404
 from django.core.paginator import Paginator
-from .models import Product, InventoryStock, InventoryMovement
 from django.utils import timezone
 from django.db import transaction, IntegrityError
 from django.db.models import F
@@ -21,7 +20,7 @@ import xlrd
 from .models import (
     Product, PurchaseInvoice, PurchaseLineItem, UserProfile, Vendor, 
     ServiceReport, Customer, Ticket, SalesInvoice, VendorLedger,  
-    Product_Categories, SalesLineItem, 
+    Product_Categories, SalesLineItem, InventoryStock, InventoryMovement
 )
 
 from .services import (
@@ -43,7 +42,7 @@ from django.http import HttpResponse
 from django.core.paginator import Paginator
 
 from openpyxl import load_workbook, Workbook
-from openpyxl.styles import Font, Alignment
+from openpyxl.styles import Font, Alignment, PatternFill
 
 from .forms import ProductForm
 # from .models import Product_Categories
@@ -169,6 +168,159 @@ def day_reports(request):
     }
 
     return render(request, "day_reports.html", context)
+
+
+def download_day_book(request):
+
+    today = timezone.localdate()
+
+    wb = Workbook()
+
+    # ======================================================
+    # SALE SHEET
+    # ======================================================
+
+    ws_sale = wb.active
+    ws_sale.title = "Sale"
+
+    sale_headers = [
+        "Invoice No",
+        "Date",
+        "Customer",
+        "Sale Type",
+        "Item Code",
+        "Item Name",
+        "Specification",
+        "Quantity",
+        "Rate",
+        "Tax %",
+        "Tax Amount",
+        "Line Total",
+    ]
+
+    ws_sale.append(sale_headers)
+
+    sales = SalesInvoice.objects.filter(
+        invoice_date=today
+    ).select_related("customer")
+
+    sale_lines = SalesLineItem.objects.filter(
+        invoice__in=sales
+    ).select_related("invoice", "invoice__customer")
+
+    for line in sale_lines:
+
+        invoice = line.invoice
+
+        ws_sale.append([
+            getattr(invoice, "invoice_number", invoice.pk),
+            invoice.invoice_date,
+            getattr(invoice.customer, "name", ""),
+            getattr(invoice, "sale_type", ""),
+            line.item_code,
+            line.item_name,
+            getattr(line, "specification", ""),
+            line.quantity,
+            float(line.rate or 0),
+            float(getattr(line, "tax_percentage", 0) or 0),
+            float(getattr(line, "tax_amount", 0) or 0),
+            float(
+                getattr(line, "line_total", None)
+                or (line.rate * line.quantity)
+            ),
+        ])
+
+    # ======================================================
+    # PURCHASE SHEET
+    # ======================================================
+
+    ws_purchase = wb.create_sheet("Purchase")
+
+    purchase_headers = [
+        "Invoice No",
+        "Date",
+        "Vendor",
+        "Item Code",
+        "Item Name",
+        "Specification",
+        "HSN",
+        "Quantity",
+        "Rate",
+        "Tax %",
+        "Tax Amount",
+        "Discount",
+        "Line Total",
+    ]
+
+    ws_purchase.append(purchase_headers)
+
+    purchases = PurchaseInvoice.objects.filter(
+        invoice_date=today
+    ).select_related("vendor").prefetch_related("items")
+
+    for invoice in purchases:
+
+        for line in invoice.items.all():
+
+            ws_purchase.append([
+                invoice.invoice_number,
+                invoice.invoice_date,
+                invoice.vendor.name,
+                line.item_code,
+                line.item_name,
+                line.specification,
+                line.hs_code,
+                line.quantity,
+                float(line.rate or 0),
+                float(line.tax_percentage or 0),
+                float(line.tax_amount or 0),
+                float(line.discount_amount or 0),
+                float(line.line_total or 0),
+            ])
+
+    # ======================================================
+    # FORMAT BOTH SHEETS
+    # ======================================================
+
+    for ws in [ws_sale, ws_purchase]:
+
+        ws.freeze_panes = "A2"
+        ws.auto_filter.ref = ws.dimensions
+
+        for cell in ws[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill(
+                fill_type="solid",
+                fgColor="2563EB"
+            )
+            cell.alignment = Alignment(horizontal="center")
+
+        for column_cells in ws.columns:
+
+            max_length = max(
+                len(str(cell.value or ""))
+                for cell in column_cells
+            )
+
+            ws.column_dimensions[
+                column_cells[0].column_letter
+            ].width = min(max_length + 3, 30)
+
+    # ======================================================
+    # RETURN EXCEL FILE
+    # ======================================================
+
+    response = HttpResponse(
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+
+    response["Content-Disposition"] = (
+        f'attachment; filename="Day_Book_{today}.xlsx"'
+    )
+
+    wb.save(response)
+
+    return response
 
 
 def sales_customers(request):
@@ -2189,6 +2341,7 @@ def vendor_transaction_add(request, vendor_id):
         vendor_id=vendor.id
     )
 
+@login_required
 def purchases_invoices(request):
 
     
@@ -2547,6 +2700,14 @@ def purchases_invoices(request):
         product.category for product in products if product.category
     })
 
+    categories = Product_Categories.objects.values(
+        "category_name",
+        "hsn_code",
+        "description"
+    )
+
+    categories_json = list(categories)
+
     products_json = []
 
     for product in products:
@@ -2576,6 +2737,7 @@ def purchases_invoices(request):
         "products": products,
         "products_json": products_json,
         "product_categories": product_categories,
+        "categories_json": categories_json,
 
         "vendors": list(
             Vendor.objects.all().values(
@@ -2597,6 +2759,64 @@ def purchases_invoices(request):
     }
 
     return render(request, "purchase_invoices.html", context)
+
+@login_required
+@require_POST
+def create_quick_product(request):
+
+    form = ProductForm(request.POST)
+
+    if not form.is_valid():
+        return JsonResponse({
+            "success": False,
+            "message": "Please correct the product details.",
+            "errors": form.errors
+        }, status=400)
+
+    try:
+        with transaction.atomic():
+
+            opening_qty = form.cleaned_data.get("opening_qty") or 0
+            purchase_price = form.cleaned_data.get("purchase_price") or 0
+
+            product = form.save()
+
+            product.item_code = generate_item_code(product.category)
+            product.save()
+
+            stock, created = InventoryStock.objects.get_or_create(
+                product=product
+            )
+
+            stock.quantity_on_hand = opening_qty
+            stock.last_cost = purchase_price
+            stock.save()
+
+        return JsonResponse({
+            "success": True,
+            "message": "Product created successfully.",
+            "product": {
+                "id": product.id,
+                "item_code": product.item_code,
+                "item_name": product.item_name,
+                "category": product.category,
+                "hs_code": product.hs_code,
+                "specification": product.specification,
+                "brand": product.brand,
+                "model_number": product.model_number,
+                "unit_of_measure": product.unit_of_measure,
+                "selling_price": str(product.selling_price),
+                "whole_sale_price": str(product.whole_sale_price),
+                "whole_sale_qty": product.whole_sale_qty,
+                "stock_tracking": product.stock_tracking
+            }
+        })
+
+    except Exception:
+        return JsonResponse({
+            "success": False,
+            "message": "Unable to create product. Please try again."
+        }, status=400)
 
 @login_required
 def vendor_ledger(request, vendor_id):
@@ -3192,8 +3412,6 @@ def inventory_products(request):
         context,
     )
 
-
-@login_required
 
 @login_required
 def inventory_products_excel(request):

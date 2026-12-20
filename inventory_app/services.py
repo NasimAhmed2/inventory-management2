@@ -112,9 +112,11 @@ class InventoryService:
 
         stock.last_cost = unit_cost
 
-        stock.save()
+        stock.save(update_fields=["quantity_on_hand", "last_cost", "updated_at"])
 
         stock.refresh_from_db()
+
+        print("Saved Last Cost:", stock.last_cost)
 
         movement = InventoryMovement.objects.create(
 

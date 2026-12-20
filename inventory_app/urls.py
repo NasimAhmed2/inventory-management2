@@ -21,6 +21,8 @@ urlpatterns = [
     path("vendors/<int:vendor_id>/ledger/email/",views.vendor_ledger_email,name="vendor_ledger_email"),
     path("vendors/<int:vendor_id>/ledger/add/",views.vendor_transaction_add,name="vendor_transaction_add"),
     path("purchases/invoices/", views.purchases_invoices, name="purchases_invoices"),
+    path("download-day-book/",views.download_day_book,name="download_day_book"),
+    path("create-quick-product/",views.create_quick_product,name="create_quick_product"),
     path("purchases/invoices/<int:invoice_id>/pdf/", views.purchase_invoice_pdf, name="purchase_invoice_pdf"),
 
     path("inventory/stock/", views.inventory_stock, name="inventory_stock"),
